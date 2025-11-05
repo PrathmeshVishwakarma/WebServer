@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Storage Manager</title>
+  <style>
+    body { font-family: sans-serif; padding: 20px; background: #f5f5f5; }
+    table { width: 100%; border-collapse: collapse; background: white; }
+    td, th { padding: 8px; border-bottom: 1px solid #ddd; }
+    a { text-decoration: none; color: #007bff; }
+    button { padding: 6px 12px; margin-left: 5px; border: none; border-radius: 4px; cursor: pointer; }
+    button:hover { opacity: 0.8; }
+    progress { width: 100%; height: 20px; margin-top: 10px; }
+    .header { display: flex; align-items: center; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h2>📂 Storage Manager</h2>
+    {% if current %}
+      <p><a href="{{ url_for('index', subpath=current.rsplit('/', 1)[0]) }}">⬅️ Back</a></p>
+    {% endif %}
+  </div>
+
+  <table>
+    <tr><th>Name</th><th>Actions</th></tr>
+    {% for item in items %}
+      <tr>
+        <td>
+          {% if item.is_dir %}
+            <a href="{{ url_for('index', subpath=item.path) }}">📁 {{ item.name }}</a>
+          {% else %}
+            📄 {{ item.name }}
+          {% endif %}
+        </td>
+        <td>
+          <a href="{{ url_for('download', subpath=item.path) }}"><button style="background:#4CAF50;color:white;">Download</button></a>
+          <a href="{{ url_for('delete', subpath=item.path) }}"><button style="background:#e74c3c;color:white;">Delete</button></a>
+        </td>
+      </tr>
+    {% endfor %}
+  </table>
+
+  <hr>
+
+  <h3>Upload Single File</h3>
+  <input type="file" id="fileInput">
+  <progress id="progress" value="0" max="100"></progress>
+
+  <h3>Upload Folder</h3>
+  <input type="file" id="folderInput" webkitdirectory multiple>
+  <progress id="folderProgress" value="0" max="100"></progress>
+
+  <script>
+  const CHUNK_SIZE = 10 * 1024 * 1024; // 10 MB
+  const folder = "{{ current }}";
+  let totalFiles = 0;
+
+  async function uploadFile(file, relPath, progressEl) {
+    if (file.size > CHUNK_SIZE) {
+      const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+      for (let i = 0; i < totalChunks; i++) {
+        const start = i * CHUNK_SIZE;
+        const end = Math.min(file.size, start + CHUNK_SIZE);
+        const chunk = file.slice(start, end);
+        const form = new FormData();
+        form.append("fileName", relPath);
+        form.append("folder", folder);
+        form.append("chunkIndex", i);
+        form.append("totalChunks", totalChunks);
+        form.append("chunk", chunk);
+        await fetch("/upload_chunk", { method: "POST", body: form });
+        progressEl.value += (1 / totalChunks) * 100 / totalFiles;
+      }
+    } else {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("filePath", relPath);
+      form.append("folder", folder);
+      await fetch("/upload_file", { method: "POST", body: form });
+      progressEl.value += 100 / totalFiles;
+    }
+  }
+
+  document.getElementById("fileInput").addEventListener("change", async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    totalFiles = 1;
+    const progressEl = document.getElementById("progress");
+    progressEl.value = 0;
+    await uploadFile(file, file.name, progressEl);
+    alert("✅ File uploaded!");
+    window.location.reload();
+  });
+
+  document.getElementById("folderInput").addEventListener("change", async e => {
+    const files = e.target.files;
+    totalFiles = files.length;
+    const progressEl = document.getElementById("folderProgress");
+    progressEl.value = 0;
+
+    for (const file of files) {
+      await uploadFile(file, file.webkitRelativePath, progressEl);
+    }
+
+    alert("✅ Folder uploaded!");
+    window.location.reload();
+  });
+  </script>
+</body>
+</html>
